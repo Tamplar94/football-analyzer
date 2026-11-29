@@ -167,12 +167,8 @@ def prop_get(path, params=None):
 
 # V9.3: identificare automata conservatoare din catalogul de evenimente PropLine.
 # Nu se presupune ca o potrivire aproximativa este un meci confirmat.
-# V9.9: Eliminăm doar prefixele/sufixele generice de club, NU cuvinte distinctive ca 'deportivo'.
-# V9.9: Eliminăm doar prefixele/sufixele generice de club, NU cuvinte distinctive ca 'deportivo'.
 TEAM_STOPWORDS = {'fc', 'cf', 'afc', 'sc', 'ac', 'club', 'football', 'futebol',
-                  'soccer', 'fk', 'sk', 'calcio', 'the', 'rc', 'cd', 'ud', 'sd',
-                  'ca', 'ec', 'se', 'cr', 'us', 'ss', 'as', 'ogc', 'rcd', 'sv', 'vfl', 'vfb', 'tsg'}
-
+                  'soccer', 'fk', 'sk', 'calcio', 'deportivo', 'the'}
 TEAM_ALIASES = {
     'paris saint germain': 'paris saint germain', 'paris sg': 'paris saint germain',
     'psg': 'paris saint germain',
@@ -187,8 +183,7 @@ TEAM_ALIASES = {
     'associacao chapecoense de futebol': 'chapecoense',
     'sport lisboa e benfica': 'benfica', 'sl benfica': 'benfica',
     'newcastle united': 'newcastle', 'newcastle': 'newcastle',
-    'us sassuolo': 'sassuolo', 'sassuolo': 'sassuolo',
-    'atalanta bc': 'atalanta', 'atalanta': 'atalanta',
+    'us sassuolo': 'sassuolo', 'atalanta bc': 'atalanta',
     'internacional porto alegre': 'internacional',
     'sc internacional': 'internacional',
     'club brugge kv': 'club brugge', 'club brugge': 'club brugge',
@@ -197,6 +192,8 @@ TEAM_ALIASES = {
     'west ham united': 'west ham', 'west ham': 'west ham',
     'middlesbrough': 'middlesbrough', 'wrexham afc': 'wrexham',
     'cr vasco da gama': 'vasco da gama', 'vasco da gama rj': 'vasco da gama',
+    # V9.8.1: echivalente verificate din diagnosticul PropLine (21.11.2026).
+    # Nu eliminam generic termeni din numele echipelor: evitam confuzii.
     'cambuur leeuwarden': 'cambuur', 'cambuur': 'cambuur',
     'feyenoord rotterdam': 'feyenoord', 'feyenoord': 'feyenoord',
     'sbv excelsior': 'excelsior', 'excelsior rotterdam': 'excelsior',
@@ -208,17 +205,7 @@ TEAM_ALIASES = {
     'telstar 1963': 'telstar', 'sc telstar': 'telstar',
     'chapecoense af': 'chapecoense', 'chapecoense sc': 'chapecoense',
     'cruzeiro ec': 'cruzeiro', 'cruzeiro mg': 'cruzeiro',
-    # Rezolvare Leverkusen (toate variantele posibile din PropLine)
-    'bayer 04 leverkusen': 'bayer leverkusen',
-    'bayer leverkusen': 'bayer leverkusen',
-    'b leverkusen': 'bayer leverkusen',
-    'leverkusen': 'bayer leverkusen',
-    # Rezolvare Deportivo La Coruna (toate variantele posibile)
-    'rc deportivo la coruna': 'deportivo la coruna',
-    'deportivo la coruna': 'deportivo la coruna',
-    'deportivo de la coruna': 'deportivo la coruna',
-    'la coruna': 'deportivo la coruna',
-    'deportivo': 'deportivo la coruna',
+    'bayer 04 leverkusen': 'bayer leverkusen', 'bayer leverkusen': 'bayer leverkusen',
     'sc paderborn 07': 'paderborn', 'paderborn': 'paderborn',
     'real betis balompie': 'real betis', 'real betis': 'real betis',
     'bolton wanderers': 'bolton', 'bolton': 'bolton',
@@ -251,8 +238,8 @@ TEAM_ALIASES = {
     'sporting clube de portugal': 'sporting cp', 'sporting cp': 'sporting cp',
     'ec vitoria': 'vitoria', 'vitoria': 'vitoria',
     'santos': 'santos',
-}
 
+}
 
 def norm_team(value):
     value = unicodedata.normalize('NFKD', str(value or '')).encode('ascii', 'ignore').decode().lower()
@@ -278,18 +265,19 @@ def catalog_team_name(value):
         return ' '.join(parts[:-1])
     return name
 
-def team_similarity(a, b):
+def safe_team_name_match(a, b):
+    """Accepta identitate exacta sau sufix regional, fara potriviri vagi."""
     x, y = catalog_team_name(a), catalog_team_name(b)
+    return bool(x and y and x == y)
+
+def team_similarity(a, b):
+    x, y = canonical_team(a), canonical_team(b)
     if not x or not y:
         return 0.0
     if x == y:
         return 1.0
+    # Nu acceptam doar un cuvant comun: ar putea fi echipe diferite.
     xw, yw = set(x.split()), set(y.split())
-    # Dacă toate cuvintele numelui scurt se regăsesc exact în numele lung (ex: "leverkusen" in "bayer leverkusen")
-    if xw.issubset(yw) or yw.issubset(xw):
-        shorter = min(len(x), len(y))
-        if shorter >= 5:
-            return 0.95
     overlap = len(xw & yw) / max(len(xw), len(yw))
     string_score = SequenceMatcher(None, x, y).ratio()
     return max(string_score, overlap * 0.96) if overlap >= 0.75 else string_score
@@ -302,19 +290,21 @@ def safe_event_match(home, away, kickoff, event):
         minutes = abs((start - target).total_seconds()) / 60
         if minutes > 15:
             return None
-        h1, h2 = catalog_team_name(home), catalog_team_name(event.get('home_team'))
-        a1, a2 = catalog_team_name(away), catalog_team_name(event.get('away_team'))
+        h1, h2 = canonical_team(home), canonical_team(event.get('home_team'))
+        a1, a2 = canonical_team(away), canonical_team(event.get('away_team'))
         if not all((h1, h2, a1, a2)) or h1 == a1 or h2 == a2:
             return None
         hs = team_similarity(h1, h2)
         aws = team_similarity(a1, a2)
+        # Catalogul este preluat automat la fiecare actualizare de cote.
+        # Acceptam echivalente normalizate sau nume aproape identice,
+        # dar cerem in continuare ambele echipe si ora de start.
         exact_both = safe_team_name_match(home, event.get('home_team')) and safe_team_name_match(away, event.get('away_team'))
-        if not exact_both and min(hs, aws) < 0.88:
+        if not exact_both and min(hs, aws) < 0.90:
             return None
         return min(hs, aws), minutes
     except (KeyError, ValueError, TypeError, OverflowError):
         return None
-
 
 def decimal_price(american):
     # PropLine folosește cote americane: +110 -> 2.10; -125 -> 1.80.
@@ -455,46 +445,28 @@ def apply_prop_odds(df):
         updated['Sursă cotă'] = ''
     if 'Actualizare cotă UTC' not in updated.columns:
         updated['Actualizare cotă UTC'] = ''
-    
-    now_utc = pd.Timestamp.now(tz='UTC')
     matched = 0
     for i, row in updated.iterrows():
         try:
             home, away = row['Meci'].split(' – ', 1)
-            kickoff = pd.to_datetime(row['Start UTC'], utc=True)
+            kickoff = pd.Timestamp(row['Start UTC'])
         except (ValueError, KeyError, TypeError):
             continue
-
-        # Dacă meciul a început deja și avem deja o cotă salvată, o păstrăm intactă
-        has_existing_odds = pd.notna(row.get('Cotă')) and float(row.get('Cotă', 0)) > 1
-        if now_utc >= kickoff and has_existing_odds:
-            matched += 1
-            continue
-
         candidates = []
         for event in events:
             score = safe_event_match(home, away, kickoff, event)
             if score is not None:
-                # Dăm prioritate evenimentelor care au Superbet în listă
-                has_sb = any(isinstance(b, dict) and b.get('key') == 'superbet_ro' for b in event.get('bookmakers', []))
-                candidates.append((score[0], has_sb, -score[1], event))
-
-        if not candidates:
+                candidates.append((score[0], score[1], event))
+        candidates.sort(key=lambda x: (-x[0], x[1]))
+        # Acceptăm doar un singur eveniment verificat, fără asociere ambiguă.
+        if len(candidates) != 1:
             continue
-
-        # Sortăm după cel mai bun scor de nume, apoi prezența Superbet, apoi diferența minimă de timp
-        candidates.sort(key=lambda x: (x[0], x[1], x[2]), reverse=True)
-        
-        # Încercăm candidații în ordine până găsim o cotă validă pentru piața cerută
-        for _, _, _, best_event in candidates:
-            odds, updated_at, bookmaker = market_price(best_event, row['Piață'], with_source=True)
-            if odds and odds > 1:
-                updated.at[i, 'Cotă'] = odds
-                updated.at[i, 'Sursă cotă'] = 'PropLine / ' + str(bookmaker)
-                updated.at[i, 'Actualizare cotă UTC'] = updated_at or ''
-                matched += 1
-                break
-
+        odds, updated_at, bookmaker = market_price(candidates[0][2], row['Piață'], with_source=True)
+        if odds and odds > 1:
+            updated.at[i, 'Cotă'] = odds
+            updated.at[i, 'Sursă cotă'] = 'PropLine / ' + str(bookmaker)
+            updated.at[i, 'Actualizare cotă UTC'] = updated_at or ''
+            matched += 1
     return updated, matched, len(events), count, errors
 
 # V9.4: cereri cu limite de timp, respectând limitele furnizorului.
