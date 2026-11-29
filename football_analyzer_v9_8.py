@@ -222,6 +222,22 @@ TEAM_ALIASES = {
     'parma calcio 1913': 'parma', 'parma calcio': 'parma',
     'ogc nice': 'nice', 'nice': 'nice',
     'paris saint germain fc': 'paris saint germain',
+    'afc ajax': 'ajax', 'ajax amsterdam': 'ajax', 'ajax': 'ajax',
+    'ado den haag': 'den haag', 'den haag': 'den haag',
+    'as roma': 'roma', 'roma': 'roma',
+    'ac monza': 'monza', 'monza': 'monza',
+    'stade rennais 1901': 'rennes', 'stade rennais': 'rennes',
+    'fc twente 65': 'twente', 'fc twente enschede': 'twente', 'twente': 'twente',
+    'swansea city': 'swansea', 'swansea': 'swansea',
+    'az alkmaar': 'az', 'az': 'az',
+    'real sociedad de futbol': 'real sociedad', 'real sociedad': 'real sociedad',
+    'borussia dortmund': 'dortmund', 'dortmund': 'dortmund',
+    'olympique lyonnais': 'lyon', 'lyon': 'lyon',
+    'as monaco': 'monaco', 'monaco': 'monaco',
+    'brighton and hove albion': 'brighton', 'brighton': 'brighton',
+    'sporting clube de portugal': 'sporting cp', 'sporting cp': 'sporting cp',
+    'ec vitoria': 'vitoria', 'vitoria': 'vitoria',
+    'santos': 'santos',
 
 }
 
@@ -245,7 +261,7 @@ def catalog_team_name(value):
     """Normalizeaza automat un nume din catalogul curent de evenimente."""
     name = canonical_team(value)
     parts = name.split()
-    if len(parts) >= 3 and parts[-1] in REGION_SUFFIXES:
+    if len(parts) >= 2 and parts[-1] in REGION_SUFFIXES:
         return ' '.join(parts[:-1])
     return name
 
