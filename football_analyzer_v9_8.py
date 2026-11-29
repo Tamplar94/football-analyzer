@@ -167,8 +167,11 @@ def prop_get(path, params=None):
 
 # V9.3: identificare automata conservatoare din catalogul de evenimente PropLine.
 # Nu se presupune ca o potrivire aproximativa este un meci confirmat.
+# V9.9: Eliminăm doar prefixele/sufixele generice de club, NU cuvinte distinctive ca 'deportivo'.
 TEAM_STOPWORDS = {'fc', 'cf', 'afc', 'sc', 'ac', 'club', 'football', 'futebol',
-                  'soccer', 'fk', 'sk', 'calcio', 'deportivo', 'the'}
+                  'soccer', 'fk', 'sk', 'calcio', 'the', 'rc', 'cd', 'ud', 'sd',
+                  'ca', 'ec', 'se', 'cr', 'us', 'ss', 'as', 'ogc', 'rcd', 'sv', 'vfl', 'vfb', 'tsg'}
+
 TEAM_ALIASES = {
     'paris saint germain': 'paris saint germain', 'paris sg': 'paris saint germain',
     'psg': 'paris saint germain',
@@ -183,7 +186,8 @@ TEAM_ALIASES = {
     'associacao chapecoense de futebol': 'chapecoense',
     'sport lisboa e benfica': 'benfica', 'sl benfica': 'benfica',
     'newcastle united': 'newcastle', 'newcastle': 'newcastle',
-    'us sassuolo': 'sassuolo', 'atalanta bc': 'atalanta',
+    'us sassuolo': 'sassuolo', 'sassuolo': 'sassuolo',
+    'atalanta bc': 'atalanta', 'atalanta': 'atalanta',
     'internacional porto alegre': 'internacional',
     'sc internacional': 'internacional',
     'club brugge kv': 'club brugge', 'club brugge': 'club brugge',
@@ -192,8 +196,6 @@ TEAM_ALIASES = {
     'west ham united': 'west ham', 'west ham': 'west ham',
     'middlesbrough': 'middlesbrough', 'wrexham afc': 'wrexham',
     'cr vasco da gama': 'vasco da gama', 'vasco da gama rj': 'vasco da gama',
-    # V9.8.1: echivalente verificate din diagnosticul PropLine (21.11.2026).
-    # Nu eliminam generic termeni din numele echipelor: evitam confuzii.
     'cambuur leeuwarden': 'cambuur', 'cambuur': 'cambuur',
     'feyenoord rotterdam': 'feyenoord', 'feyenoord': 'feyenoord',
     'sbv excelsior': 'excelsior', 'excelsior rotterdam': 'excelsior',
@@ -205,7 +207,17 @@ TEAM_ALIASES = {
     'telstar 1963': 'telstar', 'sc telstar': 'telstar',
     'chapecoense af': 'chapecoense', 'chapecoense sc': 'chapecoense',
     'cruzeiro ec': 'cruzeiro', 'cruzeiro mg': 'cruzeiro',
-    'bayer 04 leverkusen': 'bayer leverkusen', 'bayer leverkusen': 'bayer leverkusen',
+    # Rezolvare Leverkusen (toate variantele posibile din PropLine)
+    'bayer 04 leverkusen': 'bayer leverkusen',
+    'bayer leverkusen': 'bayer leverkusen',
+    'b leverkusen': 'bayer leverkusen',
+    'leverkusen': 'bayer leverkusen',
+    # Rezolvare Deportivo La Coruna (toate variantele posibile)
+    'rc deportivo la coruna': 'deportivo la coruna',
+    'deportivo la coruna': 'deportivo la coruna',
+    'deportivo de la coruna': 'deportivo la coruna',
+    'la coruna': 'deportivo la coruna',
+    'deportivo': 'deportivo la coruna',
     'sc paderborn 07': 'paderborn', 'paderborn': 'paderborn',
     'real betis balompie': 'real betis', 'real betis': 'real betis',
     'bolton wanderers': 'bolton', 'bolton': 'bolton',
@@ -238,8 +250,8 @@ TEAM_ALIASES = {
     'sporting clube de portugal': 'sporting cp', 'sporting cp': 'sporting cp',
     'ec vitoria': 'vitoria', 'vitoria': 'vitoria',
     'santos': 'santos',
-
 }
+
 
 def norm_team(value):
     value = unicodedata.normalize('NFKD', str(value or '')).encode('ascii', 'ignore').decode().lower()
