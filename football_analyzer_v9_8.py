@@ -521,43 +521,71 @@ def team_stats_v4(matches, team_id, n=12, minimum=8):
         scored.append(h if home else a)
         conceded.append(a if home else h)
     return sum(scored)/len(chosen), sum(conceded)/len(chosen)
+def dixon_coles_poisson(lh, la, rho=-0.11, shrinkage=0.11):
+    lh = max(0.25, min(3.4, lh))
+    la = max(0.25, min(3.4, la))
 
-def poisson(lh, la):
-    lh, la = max(.15, min(4., lh)), max(.15, min(4., la))
-    gg = (1 - math.exp(-lh)) * (1 - math.exp(-la))
-    total = lh + la
-    over = 1 - math.exp(-total) * (1 + total + total * total / 2)
-    return gg, over
+    def pmf(k, lam):
+        return (lam ** k) * math.exp(-lam) / math.factorial(k)
+
+    def tau(x, y):
+        if x == 0 and y == 0:
+            return 1.0 - lh * la * rho
+        if x == 0 and y == 1:
+            return 1.0 + lh * rho
+        if x == 1 and y == 0:
+            return 1.0 + la * rho
+        if x == 1 and y == 1:
+            return 1.0 - rho
+        return 1.0
+
+    prob_matrix = [[0.0] * 9 for _ in range(9)]
+    total_mass = 0.0
+    for i in range(9):
+        pi = pmf(i, lh)
+        for j in range(9):
+            p = pi * pmf(j, la) * max(0.01, tau(i, j))
+            prob_matrix[i][j] = p
+            total_mass += p
+
+    gg_raw, over_raw = 0.0, 0.0
+    for i in range(9):
+        for j in range(9):
+            norm_p = prob_matrix[i][j] / total_mass
+            if i >= 1 and j >= 1:
+                gg_raw += norm_p
+            if i + j >= 3:
+                over_raw += norm_p
+
+    gg_cal = (1.0 - shrinkage) * gg_raw + shrinkage * 0.50
+    over_cal = (1.0 - shrinkage) * over_raw + shrinkage * 0.50
+    return gg_cal, over_cal
 
 def predict_v4(history, home_id, away_id, minimum):
-    h = team_stats_v4(history, home_id, minimum=minimum)
-    a = team_stats_v4(history, away_id, minimum=minimum)
+    h = team_stats_v4(history, home_id, n=16, minimum=minimum)
+    a = team_stats_v4(history, away_id, n=16, minimum=minimum)
     if h is None or a is None:
         return None
-    return poisson((h[0] + a[1])/2, (a[0] + h[1])/2)
+    return dixon_coles_poisson((h[0] + a[1])/2, (a[0] + h[1])/2, rho=-0.11, shrinkage=0.10)
 
 def weighted_mean(values):
     if not values:
         return None
-    weights = [0.90 ** (len(values)-1-i) for i in range(len(values))]
+    weights = [0.92 ** (len(values)-1-i) for i in range(len(values))]
     return sum(x*w for x, w in zip(values, weights)) / sum(weights)
 
 def predict_v5(history, home_id, away_id, minimum):
-    # League-wide prior calculated strictly from earlier matches.
     if len(history) < 30:
         return None
-    league_home = sum(m['score']['fullTime']['home'] for m in history)/len(history)
-    league_away = sum(m['score']['fullTime']['away'] for m in history)/len(history)
-    league_home = max(.3, league_home)
-    league_away = max(.3, league_away)
-    home_all = [m for m in history if home_id in (m['homeTeam']['id'], m['awayTeam']['id'])][-12:]
-    away_all = [m for m in history if away_id in (m['homeTeam']['id'], m['awayTeam']['id'])][-12:]
+    league_home = max(0.35, sum(m['score']['fullTime']['home'] for m in history)/len(history))
+    league_away = max(0.35, sum(m['score']['fullTime']['away'] for m in history)/len(history))
+    home_all = [m for m in history if home_id in (m['homeTeam']['id'], m['awayTeam']['id'])][-18:]
+    away_all = [m for m in history if away_id in (m['homeTeam']['id'], m['awayTeam']['id'])][-18:]
     if min(len(home_all), len(away_all)) < minimum:
         return None
     home_games = [m for m in home_all if m['homeTeam']['id'] == home_id]
     away_games = [m for m in away_all if m['awayTeam']['id'] == away_id]
-    # Shrink limited home/away samples toward league rates to avoid unstable estimates.
-    def shrink(vals, prior, strength=5):
+    def shrink(vals, prior, strength=8):
         if not vals:
             return prior
         return (len(vals)*weighted_mean(vals) + strength*prior)/(len(vals)+strength)
@@ -565,9 +593,10 @@ def predict_v5(history, home_id, away_id, minimum):
     h_co = shrink([m['score']['fullTime']['away'] for m in home_games], league_away)
     a_sc = shrink([m['score']['fullTime']['away'] for m in away_games], league_away)
     a_co = shrink([m['score']['fullTime']['home'] for m in away_games], league_home)
-    lh = league_home * (h_sc/league_home) * (a_co/league_home)
-    la = league_away * (a_sc/league_away) * (h_co/league_away)
-    return poisson(lh, la)
+    lh = math.sqrt(h_sc * a_co)
+    la = math.sqrt(a_sc * h_co)
+    return dixon_coles_poisson(lh, la, rho=-0.12, shrinkage=0.14)
+
 
 def accessible(include_cups=False):
     kinds = ('LEAGUE', 'CUP') if include_cups else ('LEAGUE',)
